@@ -4,6 +4,7 @@ import com.printelligence.pr_intelligence_backend.service.UserService;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
+
 @RestController
 @RequestMapping("/api/users")
 @CrossOrigin(origins = "http://localhost:5173")
