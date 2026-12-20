@@ -13,6 +13,7 @@ import com.printelligence.pr_intelligence_backend.repository.UserRepository;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.printelligence.pr_intelligence_backend.dto.PullRequestResponse;
 
 import java.time.OffsetDateTime;
 import java.time.LocalDateTime;
@@ -82,7 +83,15 @@ public class PullRequestSyncService {
                 pullRequest.setPrNumber(response.getNumber());
                 pullRequest.setTitle(response.getTitle());
                 pullRequest.setDescription(response.getBody());
-                pullRequest.setState(response.getState());
+                LocalDateTime mergeTime = parseDate(response.getMergedAt());
+
+               pullRequest.setMergedAt(mergeTime);
+
+               if (mergeTime != null) {
+                    pullRequest.setState("merged");
+               } else {
+                   pullRequest.setState(response.getState());
+               }
 
                 if (response.getUser() != null) {
                     pullRequest.setAuthorUsername(
@@ -120,4 +129,67 @@ public class PullRequestSyncService {
 
         return OffsetDateTime.parse(date).toLocalDateTime();
     }
+
+@Transactional(readOnly = true)
+public List<PullRequestResponse> getSavedPullRequests(OAuth2User oauthUser) {
+
+    User user = userRepository.findByGithubUserId(
+            oauthUser.getAttribute("id").toString()
+    ).orElseThrow(() ->
+            new RuntimeException("User not found")
+    );
+
+    return pullRequestRepository
+            .findByRepository_User_Id(user.getId())
+            .stream()
+            .map(this::convertToResponse)
+            .toList();
+}
+
+
+@Transactional(readOnly = true)
+public List<PullRequestResponse> getPullRequestsByRepository(
+        Long repositoryId,
+        OAuth2User oauthUser
+) {
+
+    User user = userRepository.findByGithubUserId(
+            oauthUser.getAttribute("id").toString()
+    ).orElseThrow(() ->
+            new RuntimeException("User not found")
+    );
+
+    return pullRequestRepository
+            .findByRepository_IdAndRepository_User_Id(
+                    repositoryId,
+                    user.getId()
+            )
+            .stream()
+            .map(this::convertToResponse)
+            .toList();
+}
+
+
+private PullRequestResponse convertToResponse(PullRequest pullRequest) {
+
+    return new PullRequestResponse(
+            pullRequest.getId(),
+            pullRequest.getGithubPrId(),
+            pullRequest.getPrNumber(),
+            pullRequest.getTitle(),
+            pullRequest.getDescription(),
+            pullRequest.getState(),
+            pullRequest.getAuthorUsername(),
+            pullRequest.getSourceBranch(),
+            pullRequest.getTargetBranch(),
+            pullRequest.getHtmlUrl(),
+            pullRequest.getCreatedAt(),
+            pullRequest.getUpdatedAt(),
+            pullRequest.getMergedAt(),
+            pullRequest.getRepository().getId(),
+            pullRequest.getRepository().getName()
+    );
+}
+
+
 }

@@ -52,6 +52,9 @@ public class PullRequest {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
+    @Column(name = "merged_at")
+    private LocalDateTime mergedAt;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "repository_id", nullable = false)
     private GitHubRepository repository;
@@ -157,5 +160,12 @@ public class PullRequest {
 
     public void setRepository(GitHubRepository repository) {
         this.repository = repository;
+    }
+    public LocalDateTime getMergedAt() {
+    return mergedAt;
+   }
+
+    public void setMergedAt(LocalDateTime mergedAt) {
+        this.mergedAt = mergedAt;
     }
 }

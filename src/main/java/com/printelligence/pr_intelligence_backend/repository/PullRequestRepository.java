@@ -16,4 +16,12 @@ public interface PullRequestRepository
     );
 
     List<PullRequest> findByRepositoryId(Long repositoryId);
+
+    List<PullRequest> findByRepository_User_Id(Long userId);
+
+    // Find PRs for a specific repository owned by a specific user
+    List<PullRequest> findByRepository_IdAndRepository_User_Id(
+            Long repositoryId,
+            Long userId
+    );
 }

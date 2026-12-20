@@ -24,6 +24,9 @@ public class GitHubPullRequestResponse {
     @JsonProperty("updated_at")
     private String updatedAt;
 
+    @JsonProperty("merged_at")
+    private String mergedAt;
+
     public Long getId() {
         return id;
     }
@@ -68,7 +71,12 @@ public class GitHubPullRequestResponse {
         return updatedAt;
     }
 
+    public String getMergedAt() {
+        return mergedAt;
+    }
+
     public static class UserInfo {
+
         private String login;
 
         public String getLogin() {
@@ -77,6 +85,7 @@ public class GitHubPullRequestResponse {
     }
 
     public static class BranchInfo {
+
         private String ref;
 
         public String getRef() {
