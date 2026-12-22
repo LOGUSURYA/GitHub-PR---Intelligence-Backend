@@ -71,22 +71,53 @@ public class AIReviewService {
                     "Groq response contains no message content");
         }
 
-        return message.get("content").toString();
+        String rawContent = message.get("content").toString();
+
+           System.out.println("========== GROQ RAW RESPONSE ==========");
+           System.out.println(rawContent);
+           System.out.println("========== END GROQ RESPONSE ==========");
+
+          return rawContent;
     }
 
-    public AIReviewResponse parseReviewResponse(String rawResponse) {
+     
+public AIReviewResponse parseReviewResponse(String rawResponse) {
 
-        try {
-            return objectMapper.readValue(
-                    rawResponse,
-                    AIReviewResponse.class
+    try {
+        AIReviewResponse parsedResponse = objectMapper.readValue(
+                rawResponse,
+                AIReviewResponse.class
+        );
+
+        System.out.println("========== PARSED GROQ RESPONSE ==========");
+
+        if (parsedResponse.getFindings() == null) {
+            System.out.println("Findings list is NULL");
+        } else {
+            System.out.println(
+                    "Parsed findings count: "
+                            + parsedResponse.getFindings().size()
             );
 
-        } catch (JacksonException exception) {
-            throw new IllegalStateException(
-                    "Failed to parse Groq AI review JSON",
-                    exception
-            );
+            for (AIReviewResponse.Finding finding
+                    : parsedResponse.getFindings()) {
+
+                System.out.println(
+                        "Finding: " + finding.getTitle()
+                );
+            }
         }
+
+        System.out.println("========== END PARSED RESPONSE ==========");
+
+        return parsedResponse;
+
+    } catch (JacksonException exception) {
+        throw new IllegalStateException(
+                "Failed to parse Groq AI review JSON",
+                exception
+        );
     }
+}
+
 }

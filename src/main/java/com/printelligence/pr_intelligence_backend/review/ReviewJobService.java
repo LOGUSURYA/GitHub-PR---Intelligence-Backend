@@ -9,10 +9,14 @@ import com.printelligence.pr_intelligence_backend.repository.ReviewJobRepository
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class ReviewJobService {
+
     private static final int MAX_RETRIES = 3;
+
     private final ReviewJobRepository reviewJobRepository;
     private final PullRequestRepository pullRequestRepository;
     private final KafkaProducerService kafkaProducerService;
@@ -42,45 +46,61 @@ public class ReviewJobService {
 
         ReviewJob savedJob = reviewJobRepository.save(reviewJob);
 
-        kafkaProducerService.sendReviewJob(savedJob.getId());
+        publishAfterCommit(savedJob.getId());
 
         return savedJob;
     }
+
     @Transactional
-public ReviewJob retryReviewJob(Long reviewJobId) {
+    public ReviewJob retryReviewJob(Long reviewJobId) {
 
-    ReviewJob reviewJob = reviewJobRepository
-            .findById(reviewJobId)
-            .orElseThrow(() ->
-                    new RuntimeException("Review job not found")
+        ReviewJob reviewJob = reviewJobRepository
+                .findById(reviewJobId)
+                .orElseThrow(() ->
+                        new RuntimeException("Review job not found")
+                );
+
+        if (!"FAILED".equals(reviewJob.getStatus())) {
+            throw new IllegalStateException(
+                    "Only FAILED review jobs can be retried"
             );
+        }
 
-    if (!"FAILED".equals(reviewJob.getStatus())) {
-        throw new IllegalStateException(
-                "Only FAILED review jobs can be retried"
-        );
+        int currentRetryCount = reviewJob.getRetryCount() == null
+                ? 0
+                : reviewJob.getRetryCount();
+
+        if (currentRetryCount >= MAX_RETRIES) {
+            throw new IllegalStateException(
+                    "Maximum retry limit reached"
+            );
+        }
+
+        reviewJob.setRetryCount(currentRetryCount + 1);
+        reviewJob.setStatus("PENDING");
+        reviewJob.setStartedAt(null);
+        reviewJob.setCompletedAt(null);
+        reviewJob.setErrorMessage(null);
+
+        ReviewJob savedJob = reviewJobRepository.save(reviewJob);
+
+        publishAfterCommit(savedJob.getId());
+
+        return savedJob;
     }
 
-    int currentRetryCount = reviewJob.getRetryCount() == null
-            ? 0
-            : reviewJob.getRetryCount();
+    private void publishAfterCommit(Long reviewJobId) {
 
-    if (currentRetryCount >= MAX_RETRIES) {
-        throw new IllegalStateException(
-                "Maximum retry limit reached"
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+
+                    @Override
+                    public void afterCommit() {
+
+                        kafkaProducerService.sendReviewJob(reviewJobId);
+
+                    }
+                }
         );
     }
-
-    reviewJob.setRetryCount(currentRetryCount + 1);
-    reviewJob.setStatus("PENDING");
-    reviewJob.setStartedAt(null);
-    reviewJob.setCompletedAt(null);
-    reviewJob.setErrorMessage(null);
-
-    ReviewJob savedJob = reviewJobRepository.save(reviewJob);
-
-    kafkaProducerService.sendReviewJob(savedJob.getId());
-
-    return savedJob;
-}
 }

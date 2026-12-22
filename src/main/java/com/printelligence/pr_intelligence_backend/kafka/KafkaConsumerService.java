@@ -5,6 +5,7 @@ import com.printelligence.pr_intelligence_backend.entity.PullRequestFile;
 import com.printelligence.pr_intelligence_backend.entity.ReviewJob;
 import com.printelligence.pr_intelligence_backend.repository.PullRequestFileRepository;
 import com.printelligence.pr_intelligence_backend.repository.ReviewJobRepository;
+import com.printelligence.pr_intelligence_backend.repository.ReviewFindingRepository;
 import com.printelligence.pr_intelligence_backend.ai.AIReviewOrchestrationService;
 
 import org.springframework.kafka.annotation.KafkaListener;
@@ -18,15 +19,18 @@ public class KafkaConsumerService {
 
     private final ReviewJobRepository reviewJobRepository;
     private final PullRequestFileRepository pullRequestFileRepository;
+    private final ReviewFindingRepository reviewFindingRepository;
     private final AIReviewOrchestrationService orchestrationService;
 
     public KafkaConsumerService(
             ReviewJobRepository reviewJobRepository,
             PullRequestFileRepository pullRequestFileRepository,
+            ReviewFindingRepository reviewFindingRepository,
             AIReviewOrchestrationService orchestrationService) {
 
         this.reviewJobRepository = reviewJobRepository;
         this.pullRequestFileRepository = pullRequestFileRepository;
+        this.reviewFindingRepository = reviewFindingRepository;
         this.orchestrationService = orchestrationService;
     }
 
@@ -46,8 +50,9 @@ public class KafkaConsumerService {
                         )
                 );
 
-        // Ignore duplicate messages for jobs that are not pending.
-        if (!"PENDING".equals(reviewJob.getStatus())) {
+        // Skip jobs that have already finished permanently.
+        if ("COMPLETED".equals(reviewJob.getStatus())
+                || "FAILED".equals(reviewJob.getStatus())) {
 
             System.out.println(
                     "Review Job " + reviewJobId
@@ -71,11 +76,12 @@ public class KafkaConsumerService {
                     "Review Job " + reviewJobId + " is PROCESSING"
             );
 
-            // Fetch the actual Pull Request ID.
+            // Clear findings from the previous processing attempt.
+            reviewFindingRepository.deleteByReviewJobId(reviewJobId);
+
             Long pullRequestId =
                     reviewJob.getPullRequest().getId();
 
-            // Fetch actual changed files from MySQL.
             List<PullRequestFile> files =
                     pullRequestFileRepository
                             .findByPullRequestId(pullRequestId);
@@ -93,7 +99,6 @@ public class KafkaConsumerService {
 
                 String patch = file.getPatch();
 
-                // Skip files without an available text diff.
                 if (patch == null || patch.isBlank()) {
 
                     System.out.println(
@@ -109,7 +114,6 @@ public class KafkaConsumerService {
                                 + file.getFilename()
                 );
 
-                // Send actual GitHub diff to Groq and save findings.
                 orchestrationService.reviewAndSave(
                         reviewJobId,
                         file.getFilename(),
@@ -139,8 +143,8 @@ public class KafkaConsumerService {
 
         } catch (Exception exception) {
 
-            reviewJob.setStatus("FAILED");
-            reviewJob.setCompletedAt(LocalDateTime.now());
+            // Keep PROCESSING so Kafka redelivery can retry this job.
+            reviewJob.setStatus("PROCESSING");
             reviewJob.setErrorMessage(
                     exception.getMessage() != null
                             ? exception.getMessage()
@@ -151,9 +155,11 @@ public class KafkaConsumerService {
 
             System.err.println(
                     "Review Job " + reviewJobId
-                            + " failed: " + exception.getMessage()
+                            + " processing attempt failed: "
+                            + exception.getMessage()
             );
 
+            // Rethrow so Spring Kafka's error handler performs retries.
             throw new RuntimeException(
                     "AI review failed for job " + reviewJobId,
                     exception
