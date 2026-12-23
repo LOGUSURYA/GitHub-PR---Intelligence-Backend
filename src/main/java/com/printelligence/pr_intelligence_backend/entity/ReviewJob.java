@@ -19,6 +19,9 @@ public class ReviewJob {
     @Column(nullable = false)
     private String status;
 
+    @Column(length = 36)
+    private String currentAttemptId;
+
     private LocalDateTime createdAt;
 
     private LocalDateTime startedAt;
@@ -27,6 +30,7 @@ public class ReviewJob {
 
     @Column(columnDefinition = "TEXT")
     private String errorMessage;
+
     @Column(nullable = false)
     private Integer retryCount = 0;
 
@@ -59,6 +63,14 @@ public class ReviewJob {
         this.status = status;
     }
 
+    public String getCurrentAttemptId() {
+        return currentAttemptId;
+    }
+
+    public void setCurrentAttemptId(String currentAttemptId) {
+        this.currentAttemptId = currentAttemptId;
+    }
+
     public LocalDateTime getCreatedAt() {
         return createdAt;
     }
@@ -86,11 +98,12 @@ public class ReviewJob {
     public void setErrorMessage(String errorMessage) {
         this.errorMessage = errorMessage;
     }
+
     public Integer getRetryCount() {
-    return retryCount;
-   }
+        return retryCount;
+    }
 
     public void setRetryCount(Integer retryCount) {
-      this.retryCount = retryCount;
+        this.retryCount = retryCount;
     }
 }

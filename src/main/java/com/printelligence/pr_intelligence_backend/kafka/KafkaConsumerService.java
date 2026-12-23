@@ -11,8 +11,12 @@ import com.printelligence.pr_intelligence_backend.ai.AIReviewOrchestrationServic
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 @Service
 public class KafkaConsumerService {
@@ -21,6 +25,9 @@ public class KafkaConsumerService {
     private final PullRequestFileRepository pullRequestFileRepository;
     private final ReviewFindingRepository reviewFindingRepository;
     private final AIReviewOrchestrationService orchestrationService;
+
+    private static final Logger logger =
+            LoggerFactory.getLogger(KafkaConsumerService.class);
 
     public KafkaConsumerService(
             ReviewJobRepository reviewJobRepository,
@@ -40,7 +47,46 @@ public class KafkaConsumerService {
     )
     public void consumeReviewJob(String message) {
 
-        Long reviewJobId = Long.parseLong(message);
+        if (message == null || !message.contains(":")) {
+            logger.warn(
+                    "Ignoring legacy or invalid Kafka message: {}",
+                    message
+            );
+            return;
+        }
+
+        String[] parts = message.split(":", 2);
+
+        Long reviewJobId;
+        String attemptId;
+
+        try {
+            reviewJobId = Long.parseLong(parts[0]);
+            attemptId = UUID.fromString(parts[1]).toString();
+        } catch (IllegalArgumentException exception) {
+            logger.warn(
+                    "Ignoring invalid review job message: {}",
+                    message
+            );
+            return;
+        }
+
+        LocalDateTime claimTime = LocalDateTime.now();
+
+        int claimedRows = claimPendingJob(
+                reviewJobId,
+                attemptId,
+                claimTime
+        );
+
+        if (claimedRows == 0) {
+            logger.info(
+                    "Review Job {} attempt {} was not claimed. It may be stale, processing or finished.",
+                    reviewJobId,
+                    attemptId
+            );
+            return;
+        }
 
         ReviewJob reviewJob = reviewJobRepository
                 .findById(reviewJobId)
@@ -50,31 +96,13 @@ public class KafkaConsumerService {
                         )
                 );
 
-        // Skip jobs that have already finished permanently.
-        if ("COMPLETED".equals(reviewJob.getStatus())
-                || "FAILED".equals(reviewJob.getStatus())) {
-
-            System.out.println(
-                    "Review Job " + reviewJobId
-                            + " skipped. Current status: "
-                            + reviewJob.getStatus()
-            );
-
-            return;
-        }
+        logger.info(
+                "Review Job {} successfully claimed. Attempt: {}",
+                reviewJobId,
+                attemptId
+        );
 
         try {
-
-            reviewJob.setStatus("PROCESSING");
-            reviewJob.setStartedAt(LocalDateTime.now());
-            reviewJob.setCompletedAt(null);
-            reviewJob.setErrorMessage(null);
-
-            reviewJobRepository.save(reviewJob);
-
-            System.out.println(
-                    "Review Job " + reviewJobId + " is PROCESSING"
-            );
 
             // Clear findings from the previous processing attempt.
             reviewFindingRepository.deleteByReviewJobId(reviewJobId);
@@ -101,17 +129,17 @@ public class KafkaConsumerService {
 
                 if (patch == null || patch.isBlank()) {
 
-                    System.out.println(
-                            "Skipping file without patch: "
-                                    + file.getFilename()
+                    logger.warn(
+                            "Skipping file without patch: {}",
+                            file.getFilename()
                     );
 
                     continue;
                 }
 
-                System.out.println(
-                        "Sending actual PR file to Groq: "
-                                + file.getFilename()
+                logger.info(
+                        "Sending actual PR file to Groq: {}",
+                        file.getFilename()
                 );
 
                 orchestrationService.reviewAndSave(
@@ -135,16 +163,19 @@ public class KafkaConsumerService {
 
             reviewJobRepository.save(reviewJob);
 
-            System.out.println(
-                    "Review Job " + reviewJobId
-                            + " is COMPLETED. Files reviewed: "
-                            + reviewedFiles
+            logger.info(
+                    "Review Job {} is COMPLETED. Files reviewed: {}",
+                    reviewJobId,
+                    reviewedFiles
             );
 
         } catch (Exception exception) {
 
-            // Keep PROCESSING so Kafka redelivery can retry this job.
-            reviewJob.setStatus("PROCESSING");
+            // Return job to PENDING for Kafka retry.
+            // Keep the same attempt ID during retries.
+            reviewJob.setStatus("PENDING");
+            reviewJob.setStartedAt(null);
+
             reviewJob.setErrorMessage(
                     exception.getMessage() != null
                             ? exception.getMessage()
@@ -153,17 +184,28 @@ public class KafkaConsumerService {
 
             reviewJobRepository.save(reviewJob);
 
-            System.err.println(
-                    "Review Job " + reviewJobId
-                            + " processing attempt failed: "
-                            + exception.getMessage()
+            logger.error(
+                    "Review Job {} processing attempt failed",
+                    reviewJobId,
+                    exception
             );
 
-            // Rethrow so Spring Kafka's error handler performs retries.
             throw new RuntimeException(
                     "AI review failed for job " + reviewJobId,
                     exception
             );
         }
+    }
+
+    public int claimPendingJob(
+            Long reviewJobId,
+            String attemptId,
+            LocalDateTime claimTime
+    ) {
+        return reviewJobRepository.claimPendingJob(
+                reviewJobId,
+                attemptId,
+                claimTime
+        );
     }
 }

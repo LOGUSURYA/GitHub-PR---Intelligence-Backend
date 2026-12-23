@@ -28,89 +28,119 @@ public class AIReviewService {
         this.objectMapper = objectMapper;
     }
 
-    public String reviewCode(String filename, String patch) {
+    
+public String reviewCode(String filename, String patch) {
 
-        String prompt = promptBuilder.buildPrompt(filename, patch);
+    String prompt = promptBuilder.buildPrompt(filename, patch);
 
-        Map<String, Object> request = Map.of(
-                "model", "openai/gpt-oss-20b",
-                "messages", List.of(
-                        Map.of(
-                                "role", "user",
-                                "content", prompt
-                        )
-                ),
-                "temperature", 0.2,
-                "response_format", Map.of("type", "json_object"),
-                "reasoning_format", "hidden"
-        );
+    
+Map<String, Object> findingProperties = Map.of(
+        "severity", Map.of(
+                "type", "string",
+                "enum", List.of("HIGH", "MEDIUM", "LOW")
+        ),
+        "category", Map.of(
+                "type", "string",
+                "enum", List.of(
+                        "BUG",
+                        "SECURITY",
+                        "PERFORMANCE",
+                        "CODE_QUALITY",
+                        "BEST_PRACTICE"
+                )
+        ),
+        "filename", Map.of("type", "string"),
+        "lineNumber", Map.of("type", "integer"),
+        "title", Map.of("type", "string"),
+        "description", Map.of("type", "string"),
+        "suggestedFix", Map.of("type", "string")
+);
 
-        Map<?, ?> response = groqRestClient.post()
-                .uri("/chat/completions")
-                .body(request)
-                .retrieve()
-                .body(Map.class);
+Map<String, Object> findingSchema = Map.of(
+        "type", "object",
+        "properties", findingProperties,
+        "required", List.of(
+                "severity",
+                "category",
+                "filename",
+                "lineNumber",
+                "title",
+                "description",
+                "suggestedFix"
+        ),
+        "additionalProperties", false
+);
 
-        if (response == null) {
-            throw new IllegalStateException(
-                    "Groq returned an empty response");
-        }
+Map<String, Object> responseSchema = Map.of(
+        "type", "object",
+        "properties", Map.of(
+                "findings", Map.of(
+                        "type", "array",
+                        "items", findingSchema
+                )
+        ),
+        "required", List.of("findings"),
+        "additionalProperties", false
+);
 
-        List<?> choices = (List<?>) response.get("choices");
+Map<String, Object> responseFormat = Map.of(
+        "type", "json_schema",
+        "json_schema", Map.of(
+                "name", "pr_review_findings",
+                "strict", true,
+                "schema", responseSchema
+        )
+);
 
-        if (choices == null || choices.isEmpty()) {
-            throw new IllegalStateException(
-                    "Groq response contains no choices");
-        }
+Map<String, Object> request = Map.of(
+        "model", "openai/gpt-oss-20b",
+        "messages", List.of(
+                Map.of(
+                        "role", "user",
+                        "content", prompt
+                )
+        ),
+        "temperature", 0.2,
+        "response_format", responseFormat,
+        "reasoning_format", "hidden"
+);
 
-        Map<?, ?> firstChoice = (Map<?, ?>) choices.get(0);
-        Map<?, ?> message = (Map<?, ?>) firstChoice.get("message");
+    Map<?, ?> response = groqRestClient.post()
+            .uri("/chat/completions")
+            .body(request)
+            .retrieve()
+            .body(Map.class);
 
-        if (message == null || message.get("content") == null) {
-            throw new IllegalStateException(
-                    "Groq response contains no message content");
-        }
-
-        String rawContent = message.get("content").toString();
-
-           System.out.println("========== GROQ RAW RESPONSE ==========");
-           System.out.println(rawContent);
-           System.out.println("========== END GROQ RESPONSE ==========");
-
-          return rawContent;
+    if (response == null) {
+        throw new IllegalStateException(
+                "Groq returned an empty response");
     }
 
-     
+    List<?> choices = (List<?>) response.get("choices");
+
+    if (choices == null || choices.isEmpty()) {
+        throw new IllegalStateException(
+                "Groq response contains no choices");
+    }
+
+    Map<?, ?> firstChoice = (Map<?, ?>) choices.get(0);
+    Map<?, ?> message = (Map<?, ?>) firstChoice.get("message");
+
+    if (message == null || message.get("content") == null) {
+        throw new IllegalStateException(
+                "Groq response contains no message content");
+    }
+
+    return message.get("content").toString();
+}
+
 public AIReviewResponse parseReviewResponse(String rawResponse) {
 
     try {
-        AIReviewResponse parsedResponse = objectMapper.readValue(
+        return objectMapper.readValue(
                 rawResponse,
                 AIReviewResponse.class
         );
-
-        System.out.println("========== PARSED GROQ RESPONSE ==========");
-
-        if (parsedResponse.getFindings() == null) {
-            System.out.println("Findings list is NULL");
-        } else {
-            System.out.println(
-                    "Parsed findings count: "
-                            + parsedResponse.getFindings().size()
-            );
-
-            for (AIReviewResponse.Finding finding
-                    : parsedResponse.getFindings()) {
-
-                System.out.println(
-                        "Finding: " + finding.getTitle()
-                );
-            }
-        }
-
-        System.out.println("========== END PARSED RESPONSE ==========");
-
-        return parsedResponse;
 
     } catch (JacksonException exception) {
         throw new IllegalStateException(
@@ -119,5 +149,6 @@ public AIReviewResponse parseReviewResponse(String rawResponse) {
         );
     }
 }
+
 
 }

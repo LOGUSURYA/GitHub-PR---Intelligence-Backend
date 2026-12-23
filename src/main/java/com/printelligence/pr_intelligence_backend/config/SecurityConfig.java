@@ -11,14 +11,16 @@ import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
-
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 @Configuration
 public class SecurityConfig {
 
     private final UserService userService;
     private final GitHubRepositorySyncService syncService;
     private final OAuth2AuthorizedClientRepository authorizedClientRepository;
-
+   private static final Logger logger =
+        LoggerFactory.getLogger(SecurityConfig.class);
     public SecurityConfig(
             UserService userService,
             GitHubRepositorySyncService syncService,
@@ -62,16 +64,16 @@ public class SecurityConfig {
                                     oauthUser
                             );
 
-                            System.out.println(
-                                    "Repository sync completed. Total: "
-                                            + repositories.size()
-                            );
+                           logger.info(
+                                "Repository sync completed. Total: {}",
+                                 repositories.size()
+                                );
 
                         } catch (Exception exception) {
-                            System.err.println(
-                                    "Repository sync failed: "
-                                            + exception.getMessage()
-                            );
+                            logger.error(
+                             "Repository sync failed",
+                              exception
+                              );
                         }
                     }
 
