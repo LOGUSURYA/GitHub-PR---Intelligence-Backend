@@ -4,10 +4,12 @@ import com.printelligence.pr_intelligence_backend.service.UserService;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.core.user.OAuth2User;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/users")
-@CrossOrigin(origins = "http://localhost:5173")
 public class UserController {
 
     private final UserService userService;
@@ -40,4 +42,18 @@ public class UserController {
             @PathVariable String username) {
         return userService.getUserByGithubUsername(username);
     }
+    @GetMapping("/me")
+public Map<String, Object> getCurrentUser(
+        @AuthenticationPrincipal OAuth2User oauthUser) {
+
+    if (oauthUser == null) {
+        throw new RuntimeException("User not authenticated");
+    }
+
+    return Map.of(
+            "name", oauthUser.getAttribute("name"),
+            "githubUsername", oauthUser.getAttribute("login"),
+            "avatarUrl", oauthUser.getAttribute("avatar_url")
+    );
+}
 }
