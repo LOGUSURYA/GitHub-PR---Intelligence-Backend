@@ -145,4 +145,71 @@ public ResponseEntity<?> retryReviewJob(
 
         return response;
     }
+
+@GetMapping("/stats")
+public ResponseEntity<?> getReviewStatistics(
+        @AuthenticationPrincipal OAuth2User oauthUser
+) {
+
+    User user = userRepository.findByGithubUserId(
+            oauthUser.getAttribute("id").toString()
+    ).orElseThrow(() ->
+            new RuntimeException("User not found")
+    );
+
+    Long userId = user.getId();
+
+    long completed = reviewJobRepository
+            .countByUserIdAndStatus(userId, "COMPLETED");
+
+    long pending = reviewJobRepository
+            .countByUserIdAndStatus(userId, "PENDING");
+
+    long processing = reviewJobRepository
+            .countByUserIdAndStatus(userId, "PROCESSING");
+
+    long failed = reviewJobRepository
+            .countByUserIdAndStatus(userId, "FAILED");
+
+    return ResponseEntity.ok(Map.of(
+            "total", completed + pending + processing + failed,
+            "completed", completed,
+            "pending", pending,
+            "processing", processing,
+            "failed", failed
+    ));
+}
+
+@GetMapping("/recent")
+public ResponseEntity<?> getRecentReviewJobs(
+        @AuthenticationPrincipal OAuth2User oauthUser
+) {
+
+    User user = userRepository.findByGithubUserId(
+            oauthUser.getAttribute("id").toString()
+    ).orElseThrow(() ->
+            new RuntimeException("User not found")
+    );
+
+    List<ReviewJob> recentJobs =
+            reviewJobRepository.findRecentJobsByUserId(user.getId());
+
+    List<Map<String, Object>> response = recentJobs.stream()
+            .limit(5)
+            .map(job -> Map.<String, Object>of(
+                    "id", job.getId(),
+                    "pullRequestId", job.getPullRequest().getId(),
+                    "prNumber", job.getPullRequest().getPrNumber(),
+                    "title", job.getPullRequest().getTitle(),
+                    "repositoryName",
+                            job.getPullRequest().getRepository().getFullName(),
+                    "status", job.getStatus(),
+                    "createdAt", job.getCreatedAt()
+            ))
+            .toList();
+
+    return ResponseEntity.ok(response);
+}
+
+
 }

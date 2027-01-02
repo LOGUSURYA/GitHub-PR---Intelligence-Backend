@@ -51,4 +51,25 @@ public interface ReviewJobRepository extends JpaRepository<ReviewJob, Long> {
     List<ReviewJob> findStaleProcessingJobs(
             @Param("cutoffTime") LocalDateTime cutoffTime
     );
+    @Query("""
+    SELECT COUNT(r)
+    FROM ReviewJob r
+    WHERE r.status = :status
+      AND r.pullRequest.repository.user.id = :userId
+""")
+long countByUserIdAndStatus(
+        @Param("userId") Long userId,
+        @Param("status") String status
+);
+@Query("""
+    SELECT r
+    FROM ReviewJob r
+    JOIN FETCH r.pullRequest pr
+    JOIN FETCH pr.repository repo
+    WHERE repo.user.id = :userId
+    ORDER BY r.createdAt DESC
+""")
+List<ReviewJob> findRecentJobsByUserId(
+        @Param("userId") Long userId
+);
 }
